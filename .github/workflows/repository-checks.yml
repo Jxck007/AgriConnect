@@ -1,0 +1,38 @@
+name: Repository checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hygiene:
+    name: Repository hygiene
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whitespace and tracked environment files
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -n "$BASE_SHA" ]] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git diff --check "$BASE_SHA" HEAD
+          else
+            git show --format= --check HEAD
+          fi
+          while IFS= read -r -d "" file; do
+            case "${file##*/}" in
+              .env.example|.env.sample|.env.template) ;;
+              .env|.env.*)
+                printf "Unexpected tracked environment file: %s\n" "$file" >&2
+                exit 1 ;;
+            esac
+          done < <(git ls-files -z)
